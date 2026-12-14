@@ -1,0 +1,188 @@
+name: InstallerX Cloud protected signing
+on:
+  push:
+    branches: [experimental]
+    paths:
+      - '.github/workflows/cloud-sign.yml'
+      - 'app/build.gradle.kts'
+      - '.github/scripts/gradle-ci.sh'
+  pull_request:
+    branches: [beta, main]
+    paths:
+      - '.github/workflows/cloud-sign.yml'
+      - 'app/build.gradle.kts'
+      - '.github/scripts/gradle-ci.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-signing-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare_unsigned:
+    if: github.repository_id == '1495693885' && (github.event_name != 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.ref_protected))
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: zulu
+          java-version: '25'
+      - name: Inspect preinstalled Android SDK
+        id: sdk
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -n "$sdk" && -f "$sdk/platforms/android-37.0/android.jar" && -x "$sdk/build-tools/37.0.0/apksigner" && -f "$sdk/build-tools/37.0.0/lib/apksigner.jar" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+            echo "Using preinstalled Android SDK at $sdk"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Required Android SDK components are missing; provisioning is required."
+          fi
+      - name: Provision missing Android SDK components
+        if: steps.sdk.outputs.ready != 'true'
+        uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3 # v4.0.3
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Verify Android toolchain
+        run: |
+          set -euo pipefail
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          test -f "$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar"
+          java -version
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" version
+      - name: Checkout exact Miuix snapshot source (read only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: compose-miuix-ui/miuix
+          ref: 9d4b9c85c18707c7da12cf8c497ea57955fcf81e
+          path: .ci-miuix
+          persist-credentials: false
+      - name: Verify and isolate Miuix source
+        run: |
+          set -euo pipefail
+          test "$(git -C .ci-miuix rev-parse HEAD)" = '9d4b9c85c18707c7da12cf8c497ea57955fcf81e'
+          mv .ci-miuix "$RUNNER_TEMP/installerx-miuix"
+          echo "INSTALLERX_MIUIX_SOURCE=$RUNNER_TEMP/installerx-miuix" >> "$GITHUB_ENV"
+      - name: Build non-debuggable unsigned Preview APK without signing credentials
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          bash .github/scripts/gradle-ci.sh spotlessCheck testUnstableDebugUnitTest assemblePreviewRelease --no-daemon --no-configuration-cache -PCLOUD_UNSIGNED=true
+      - name: Validate unsigned APK identity and alignment
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          mapfile -t apks < <(find app/build/outputs/apk/Preview/release -maxdepth 1 -type f -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          badging=$("$tools/aapt2" dump badging "${apks[0]}")
+          package_id=$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+          test "$package_id" = 'io.github.thankaniko.installerxcloud'
+          if grep -q '^application-debuggable' <<< "$badging"; then
+            echo "::error::Debuggable APK cannot enter the signing pipeline."
+            exit 1
+          fi
+          if "$tools/apksigner" verify "${apks[0]}" >/dev/null 2>&1; then
+            echo "::error::Expected unsigned APK; refusing already signed input."
+            exit 1
+          fi
+          mkdir -p unsigned-input
+          "$tools/zipalign" -P 16 -f 4 "${apks[0]}" unsigned-input/unsigned.apk
+          "$tools/zipalign" -c -P 16 4 unsigned-input/unsigned.apk
+          (cd unsigned-input && sha256sum unsigned.apk > SHA256SUMS)
+      - name: Store exact signing input (manual main run only)
+        id: upload
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-input-${{ github.run_id }}-${{ github.run_attempt }}
+          path: unsigned-input/
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    needs: prepare_unsigned
+    if: github.repository_id == '1495693885' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected
+    environment: apk-signing
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      # No repository checkout, Gradle invocation or third-party build scripts in this job.
+      - name: Download exact same-run signing input
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.prepare_unsigned.outputs.artifact_id }}
+          path: unsigned-input
+          digest-mismatch: error
+      - name: Validate signing input on isolated runner
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          test -x "$tools/apksigner"
+          test -x "$tools/aapt2"
+          test -x "$tools/zipalign"
+          test -f unsigned-input/unsigned.apk
+          test ! -L unsigned-input/unsigned.apk
+          test -f unsigned-input/SHA256SUMS
+          (cd unsigned-input && sha256sum --check --strict SHA256SUMS)
+          "$tools/zipalign" -c -P 16 4 unsigned-input/unsigned.apk
+          badging=$("$tools/aapt2" dump badging unsigned-input/unsigned.apk)
+          package_id=$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+          test "$package_id" = 'io.github.thankaniko.installerxcloud'
+          if grep -q '^application-debuggable' <<< "$badging"; then exit 1; fi
+          if "$tools/apksigner" verify unsigned-input/unsigned.apk >/dev/null 2>&1; then exit 1; fi
+      - name: Sign with permanent certificate and fail closed
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          expected='c87403cc1aa05f575ad952a636f43bbcd6bc368aafc438b859a3fe88b7517d2e'
+          : "${KEYSTORE_BASE64:?missing KEYSTORE_BASE64}" "${KEYSTORE_PASSWORD:?missing KEYSTORE_PASSWORD}" "${KEY_PASSWORD:?missing KEY_PASSWORD}" "${KEY_ALIAS:?missing KEY_ALIAS}"
+          test "$KEY_ALIAS" = 'installerx-cloud'
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/installerx-sign.XXXXXX")
+          trap 'rm -rf -- "$signing_dir"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$signing_dir/key.p12"
+          unset KEYSTORE_BASE64
+          fingerprint=$(keytool -exportcert -keystore "$signing_dir/key.p12" -storetype PKCS12 -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)
+          test "$fingerprint" = "$expected"
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          mkdir -p signed-output
+          "$tools/apksigner" sign --ks "$signing_dir/key.p12" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out signed-output/InstallerX-Cloud-preview-signed.apk unsigned-input/unsigned.apk
+          unset KEYSTORE_PASSWORD KEY_PASSWORD KEY_ALIAS
+          "$tools/apksigner" verify --verbose --print-certs signed-output/InstallerX-Cloud-preview-signed.apk > "$signing_dir/verification.txt"
+          cat "$signing_dir/verification.txt"
+          actual=$(sed -nE 's/^.*certificate SHA-256 digest: ([[:xdigit:]:]+)$/\1/p' "$signing_dir/verification.txt" | tr -d ':' | tr '[:upper:]' '[:lower:]' | sort -u)
+          test "$actual" = "$expected"
+          grep -Eq '^Verified using v2 scheme.*: true$' "$signing_dir/verification.txt"
+          grep -Eq '^Verified using v3 scheme.*: true$' "$signing_dir/verification.txt"
+          "$tools/zipalign" -c -P 16 4 signed-output/InstallerX-Cloud-preview-signed.apk
+          badging=$("$tools/aapt2" dump badging signed-output/InstallerX-Cloud-preview-signed.apk)
+          package_id=$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+          test "$package_id" = 'io.github.thankaniko.installerxcloud'
+          if grep -q '^application-debuggable' <<< "$badging"; then exit 1; fi
+          printf 'source_commit=%s\ncertificate_sha256=%s\n' "$GITHUB_SHA" "$actual" > signed-output/BUILD-INFO.txt
+          (cd signed-output && sha256sum InstallerX-Cloud-preview-signed.apk > SHA256SUMS)
+      - name: Store verified signed Preview artifact (not a release)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: cloud-signed-preview-${{ github.sha }}-${{ github.run_attempt }}
+          path: signed-output/
+          retention-days: 7
+          if-no-files-found: error
