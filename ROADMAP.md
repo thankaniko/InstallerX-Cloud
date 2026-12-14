@@ -43,3 +43,5 @@
 
 ## Verification
 A successful commit is not a successful build or device test. Record run IDs, commit SHA, failures and next steps; do not publish unverified artifacts.
+
+- Main PR #4 merged at b3cc23e7728f37ad59d6406f3a8084bdb72f8259; post-merge CI 49230335650 and dependency submission 49230335067 passed. Experimental unsigned preparation 49213004599 attempt 2 passed. Subsequent v3 verification edit 829b369b5e6ad4bbe9156c42c81945ba385ae87d corrupted YAML through duplicated trailing blocks and truncated shell quotes; workflow 49248660957 failed before jobs started. Restore the previously validated workflow and insert exactly one anchored v3 check alongside v2. Candidate CI and real signing remain pending.
