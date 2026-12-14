@@ -12,7 +12,7 @@ jobs:
   pre_job:
     name: Duplicate Check
     # Do not skip if triggered by schedule, AND skip if the PR source branch is 'weblate-dev'
-    if: github.event_name != 'schedule' && github.head_ref != 'weblate-dev'
+    if: github.repository == 'wxxsfxyzm/InstallerX-Revived' && github.event_name != 'schedule' && github.head_ref != 'weblate-dev'
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -31,7 +31,7 @@ jobs:
     # 依赖检查
     needs: pre_job
     # 如果是定时任务(schedule)直接跑，或者 skip 检查说不跳过才跑
-    if: github.event_name == 'schedule' || needs.pre_job.outputs.should_skip != 'true'
+    if: github.repository == 'wxxsfxyzm/InstallerX-Revived' && (github.event_name == 'schedule' || needs.pre_job.outputs.should_skip != 'true')
     runs-on: ubuntu-latest
     permissions:
       actions: read

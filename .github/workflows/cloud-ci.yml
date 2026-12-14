@@ -1,0 +1,75 @@
+name: InstallerX Cloud CI
+on:
+  push:
+    branches: [main, beta, experimental]
+    paths:
+      - 'app/**'
+      - 'app-process/**'
+      - 'hidden-api/**'
+      - 'baselineprofile/**'
+      - 'build-plugins/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - '.github/workflows/cloud-ci.yml'
+  pull_request:
+    branches: [main, beta, experimental]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: cloud-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    if: github.repository == 'thankaniko/installerx-cloud'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GITHUB_ACTOR: ${{ github.actor }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: '25'
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-37' 'build-tools;37.0.0'
+      - name: Verify Gradle wrapper and run checks
+        run: |
+          chmod +x gradlew
+          ./gradlew --version
+          ./gradlew spotlessCheck testUnstableDebugUnitTest assemblePreviewDebug --no-daemon --no-configuration-cache -PAPP_ID=io.github.thankaniko.installerxcloud
+      - name: Verify APK signature and generate checksums
+        run: |
+          set -euo pipefail
+          mkdir -p ci-artifacts
+          mapfile -t apks < <(find app/build/outputs/apk/Preview/debug -maxdepth 1 -name '*.apk' -type f)
+          test "${#apks[@]}" -eq 1
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "${apks[0]}"
+          cp "${apks[0]}" ci-artifacts/InstallerX-Cloud-preview-debug.apk
+          (cd ci-artifacts && sha256sum *.apk > SHA256SUMS)
+      - name: Store test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports-${{ github.sha }}
+          path: app/build/test-results/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Store debug build (not a release)
+        uses: actions/upload-artifact@v7
+        with:
+          name: cloud-debug-${{ github.sha }}
+          path: ci-artifacts/
+          if-no-files-found: error
+          retention-days: 7

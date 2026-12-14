@@ -10,6 +10,7 @@ on:
 jobs:
   build_and_release:
     name: Build Draft Release
+    if: github.repository == 'wxxsfxyzm/InstallerX-Revived'
     runs-on: ubuntu-latest
     permissions:
       contents: write

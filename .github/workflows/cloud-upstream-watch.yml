@@ -1,0 +1,30 @@
+name: InstallerX Cloud upstream watch
+on:
+  schedule:
+    - cron: '17 8 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cloud-upstream-watch
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: github.repository == 'thankaniko/installerx-cloud'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare against upstream (read only)
+        run: |
+          set -euo pipefail
+          git fetch --no-tags https://github.com/wxxsfxyzm/InstallerX-Revived.git main
+          echo "## Upstream comparison" >> "$GITHUB_STEP_SUMMARY"
+          echo "Fork: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Upstream: $(git rev-parse FETCH_HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          git rev-list --left-right --count HEAD...FETCH_HEAD >> "$GITHUB_STEP_SUMMARY"
+          echo '### Upstream-only commits' >> "$GITHUB_STEP_SUMMARY"
+          git log --format='%h %s' HEAD..FETCH_HEAD -n 30 | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"
