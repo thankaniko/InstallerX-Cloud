@@ -29,6 +29,9 @@ android {
     val keyAlias = properties.getProperty("keyAlias") ?: System.getenv("KEY_ALIAS")
     val keyPassword = properties.getProperty("keyPassword") ?: System.getenv("KEY_PASSWORD")
     val hasCustomSigning = storeFile != null && storePassword != null && keyAlias != null && keyPassword != null
+    // The isolated cloud signing job consumes an unsigned, non-debuggable release APK.
+    val cloudUnsigned = providers.gradleProperty("CLOUD_UNSIGNED").map { it == "true" }.orElse(false).get()
+    require(!cloudUnsigned || !hasCustomSigning) { "Unsigned cloud builds must not receive signing credentials." }
 
     defaultConfig {
         // Cloud builds must never use the upstream release identity.
@@ -72,7 +75,9 @@ android {
             optimization.enable = false
         }
         getByName("release") {
-            signingConfig = if (hasCustomSigning) {
+            signingConfig = if (cloudUnsigned) {
+                null
+            } else if (hasCustomSigning) {
                 println("Applying custom signing to release build.")
                 signingConfigs.getByName("releaseCustom")
             } else {
