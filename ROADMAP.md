@@ -24,5 +24,7 @@
 - First CI run [49194861984](https://github.com/thankaniko/InstallerX-Cloud/actions/runs/49194861984), SHA bb0928b364cbf2430698fce189eb03ba75e349a8: checkout and JDK 25 passed; SDK provisioning failed with `sdkmanager: command not found` (exit 127). Gradle and APK checks were skipped.
 - Experimental candidate provisions Android SDK explicitly via pinned setup-android v4.0.3, verifies platform and tools before Gradle, and restricts package credentials to the Gradle step. Await successful CI on candidate before promotion. No SDK downgrade or release publication.
 
+- Second CI run [49196813876](https://github.com/thankaniko/InstallerX-Cloud/actions/runs/49196813876/job/151344647137), SHA b44e0c74cd7e4692838e83536cc361df0994c028: sdkmanager was available, but the package `platforms;android-37` was not found. No Gradle checks ran. The [runner image inventory](https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md) lists `android-37.0` and Build Tools 37.0.0. Upstream [CI 48998487039](https://github.com/wxxsfxyzm/InstallerX-Revived/actions/runs/48998487039) successfully compiled on Ubuntu 26.04 (upstream uses SDK 37.2 in that revision). Experimental candidate pins the runner OS, checks preinstalled SDK, provisions only if needed using correct package ID, and validates the exact platform and signing tools. Await CI; no downgrade or release.
+
 ## Verification
 A successful commit is not a successful build or device test. Record run IDs, commit SHA, failures and next steps; do not publish unverified artifacts.

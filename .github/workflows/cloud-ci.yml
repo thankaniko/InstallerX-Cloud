@@ -28,7 +28,7 @@ concurrency:
 jobs:
   validate:
     if: github.repository_id == '1495693885'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -39,17 +39,32 @@ jobs:
         with:
           distribution: zulu
           java-version: '25'
-      - name: Provision Android command-line tools and SDK
+      - name: Inspect preinstalled Android SDK
+        id: sdk
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -n "$sdk" && -f "$sdk/platforms/android-37.0/android.jar" && -x "$sdk/build-tools/37.0.0/apksigner" && -f "$sdk/build-tools/37.0.0/lib/apksigner.jar" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+            echo "Using preinstalled Android SDK at $sdk"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Required Android SDK components are missing; provisioning is required."
+          fi
+      - name: Provision missing Android SDK components
+        if: steps.sdk.outputs.ready != 'true'
         uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3 # v4.0.3
         with:
-          packages: 'platform-tools platforms;android-37 build-tools;37.0.0'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
       - name: Verify Android toolchain
         run: |
           set -euo pipefail
-          command -v sdkmanager
-          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
           test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
           test -f "$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar"
+          java -version
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" version
       - name: Verify Gradle wrapper and run checks
         env:
           GITHUB_ACTOR: ${{ github.actor }}
