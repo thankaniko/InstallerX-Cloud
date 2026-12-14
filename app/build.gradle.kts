@@ -31,9 +31,12 @@ android {
     val hasCustomSigning = storeFile != null && storePassword != null && keyAlias != null && keyPassword != null
 
     defaultConfig {
-        // If you use InstallerX source code, package it into apk or other installation package format
-        // Please change the applicationId to one that does not conflict with any official release.
-        applicationId = project.findProperty("APP_ID") as String? ?: "com.rosan.installer.x.revived"
+        // Cloud builds must never use the upstream release identity.
+        val cloudApplicationId = providers.gradleProperty("APP_ID").orElse("io.github.thankaniko.installerxcloud").get()
+        require(cloudApplicationId != "com.rosan.installer.x.revived") {
+            "InstallerX Cloud must not use the upstream release application ID."
+        }
+        applicationId = cloudApplicationId
 
         // Version control retrieved from git, with a build-plugin fallback when git is unavailable.
         versionCode = project.getGitCommitCount()
