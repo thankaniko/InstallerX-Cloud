@@ -19,7 +19,6 @@ on:
 
 permissions:
   contents: read
-  packages: read
 
 concurrency:
   group: cloud-ci-${{ github.ref }}
@@ -27,23 +26,57 @@ concurrency:
 
 jobs:
   validate:
-    if: github.repository == 'thankaniko/installerx-cloud'
-    runs-on: ubuntu-latest
+    if: github.repository_id == '1495693885'
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
-    env:
-      GITHUB_ACTOR: ${{ github.actor }}
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: zulu
           java-version: '25'
-      - name: Install Android SDK
-        run: sdkmanager 'platforms;android-37' 'build-tools;37.0.0'
+      - name: Inspect preinstalled Android SDK
+        id: sdk
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -n "$sdk" && -f "$sdk/platforms/android-37.0/android.jar" && -x "$sdk/build-tools/37.0.0/apksigner" && -f "$sdk/build-tools/37.0.0/lib/apksigner.jar" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+            echo "Using preinstalled Android SDK at $sdk"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Required Android SDK components are missing; provisioning is required."
+          fi
+      - name: Provision missing Android SDK components
+        if: steps.sdk.outputs.ready != 'true'
+        uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3 # v4.0.3
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Verify Android toolchain
+        run: |
+          set -euo pipefail
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          test -f "$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar"
+          java -version
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" version
+      - name: Checkout exact Miuix snapshot source (read only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: compose-miuix-ui/miuix
+          ref: 9d4b9c85c18707c7da12cf8c497ea57955fcf81e
+          path: .ci-miuix
+          persist-credentials: false
+      - name: Verify and isolate Miuix source
+        run: |
+          set -euo pipefail
+          test "$(git -C .ci-miuix rev-parse HEAD)" = '9d4b9c85c18707c7da12cf8c497ea57955fcf81e'
+          mv .ci-miuix "$RUNNER_TEMP/installerx-miuix"
+          echo "INSTALLERX_MIUIX_SOURCE=$RUNNER_TEMP/installerx-miuix" >> "$GITHUB_ENV"
       - name: Verify Gradle wrapper and run checks
         run: |
           chmod +x gradlew
@@ -60,14 +93,14 @@ jobs:
           (cd ci-artifacts && sha256sum *.apk > SHA256SUMS)
       - name: Store test reports
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: test-reports-${{ github.sha }}
           path: app/build/test-results/
           if-no-files-found: warn
           retention-days: 7
       - name: Store debug build (not a release)
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cloud-debug-${{ github.sha }}
           path: ci-artifacts/
