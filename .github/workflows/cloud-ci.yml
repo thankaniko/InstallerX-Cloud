@@ -13,6 +13,8 @@ on:
       - 'gradle.properties'
       - 'gradlew'
       - '.github/workflows/cloud-ci.yml'
+      - '.github/workflows/cloud-sign.yml'
+      - '.github/scripts/gradle-ci.sh'
   pull_request:
     branches: [main, beta, experimental]
   workflow_dispatch:
@@ -81,7 +83,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --version
-          ./gradlew spotlessCheck testUnstableDebugUnitTest assemblePreviewDebug --no-daemon --no-configuration-cache
+          bash .github/scripts/gradle-ci.sh spotlessCheck testUnstableDebugUnitTest assemblePreviewDebug --no-daemon --no-configuration-cache
       - name: Verify APK signature and generate checksums
         run: |
           set -euo pipefail

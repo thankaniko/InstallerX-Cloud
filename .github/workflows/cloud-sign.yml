@@ -5,11 +5,13 @@ on:
     paths:
       - '.github/workflows/cloud-sign.yml'
       - 'app/build.gradle.kts'
+      - '.github/scripts/gradle-ci.sh'
   pull_request:
     branches: [beta, main]
     paths:
       - '.github/workflows/cloud-sign.yml'
       - 'app/build.gradle.kts'
+      - '.github/scripts/gradle-ci.sh'
   workflow_dispatch:
 
 permissions:
@@ -78,7 +80,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew spotlessCheck testUnstableDebugUnitTest assemblePreviewRelease --no-daemon --no-configuration-cache -PCLOUD_UNSIGNED=true
+          bash .github/scripts/gradle-ci.sh spotlessCheck testUnstableDebugUnitTest assemblePreviewRelease --no-daemon --no-configuration-cache -PCLOUD_UNSIGNED=true
       - name: Validate unsigned APK identity and alignment
         run: |
           set -euo pipefail
