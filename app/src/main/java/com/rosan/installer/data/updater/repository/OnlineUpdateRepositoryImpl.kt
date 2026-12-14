@@ -43,19 +43,8 @@ class OnlineUpdateRepositoryImpl(
     private val updateMutex = Mutex()
 
     override suspend fun checkUpdate(force: Boolean): UpdateInfo? = withContext(Dispatchers.IO) {
-        // If force check not required, and has checked, return cached value
-        if (!force && hasChecked) {
-            Timber.d("checkUpdate: Returning cached UpdateInfo")
-            return@withContext _updateInfoFlow.value
-        }
-
-        // Use mutex lock to prevent concurrent execution
+        // Check the network and package policy before returning even cached update metadata.
         updateMutex.withLock {
-            // Check again after acquiring lock
-            if (!force && hasChecked) {
-                return@withContext _updateInfoFlow.value
-            }
-
             try {
                 val prefs = appSettingsRepository.preferencesFlow.first()
                 if (!OnlineUpdatePolicy.canCheckUpdates(
@@ -74,6 +63,10 @@ class OnlineUpdateRepositoryImpl(
                     _updateInfoFlow.value = null
                     hasChecked = false
                     return@withLock null
+                }
+
+                if (!force && hasChecked) {
+                    return@withLock _updateInfoFlow.value
                 }
 
                 val remoteRelease = fetchRemoteRelease()
@@ -159,8 +152,15 @@ class OnlineUpdateRepositoryImpl(
     }
 
     override suspend fun downloadUpdate(url: String): Pair<InputStream, Long>? = withContext(Dispatchers.IO) {
-        if (!appSettingsRepository.preferencesFlow.first().allowInternetAccess) {
-            Timber.d("downloadUpdate: Skipped because internet access is disabled")
+        if (!OnlineUpdatePolicy.canCheckUpdates(
+                allowInternetAccess = appSettingsRepository.preferencesFlow.first().allowInternetAccess,
+                isDebug = AppConfig.isDebug,
+                level = AppConfig.LEVEL,
+                packageName = context.packageName,
+                officialPackageName = OFFICIAL_PACKAGE_NAME,
+            )
+        ) {
+            Timber.d("downloadUpdate: Skipped by upstream update policy")
             return@withContext null
         }
 

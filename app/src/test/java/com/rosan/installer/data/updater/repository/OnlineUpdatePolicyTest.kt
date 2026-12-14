@@ -23,6 +23,8 @@ class OnlineUpdatePolicyTest {
         assertFalse(canCheck(level = Level.PREVIEW, allowInternetAccess = false))
         assertFalse(canCheck(level = Level.PREVIEW, isDebug = true))
         assertFalse(canCheck(level = Level.PREVIEW, packageName = "com.example.fork"))
+        assertFalse(canCheck(level = Level.PREVIEW, packageName = "io.github.thankaniko.installerxcloud"))
+        assertFalse(canCheck(level = Level.STABLE, packageName = "io.github.thankaniko.installerxcloud"))
     }
 
     @Test
