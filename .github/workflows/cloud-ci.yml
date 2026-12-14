@@ -19,7 +19,6 @@ on:
 
 permissions:
   contents: read
-  packages: read
 
 concurrency:
   group: cloud-ci-${{ github.ref }}
@@ -65,10 +64,20 @@ jobs:
           test -f "$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar"
           java -version
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" version
+      - name: Checkout exact Miuix snapshot source (read only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: compose-miuix-ui/miuix
+          ref: 9d4b9c85c18707c7da12cf8c497ea57955fcf81e
+          path: .ci-miuix
+          persist-credentials: false
+      - name: Verify and isolate Miuix source
+        run: |
+          set -euo pipefail
+          test "$(git -C .ci-miuix rev-parse HEAD)" = '9d4b9c85c18707c7da12cf8c497ea57955fcf81e'
+          mv .ci-miuix "$RUNNER_TEMP/installerx-miuix"
+          echo "INSTALLERX_MIUIX_SOURCE=$RUNNER_TEMP/installerx-miuix" >> "$GITHUB_ENV"
       - name: Verify Gradle wrapper and run checks
-        env:
-          GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           chmod +x gradlew
           ./gradlew --version
