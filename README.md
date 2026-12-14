@@ -1,5 +1,7 @@
 # InstallerX Cloud
 
+**English** · [Português (Brasil)](docs/cloud/README.pt-BR.md) · [Español](docs/cloud/README.es.md) · [简体中文](docs/cloud/README.zh-CN.md) · [繁體中文](docs/cloud/README.zh-TW.md) · [日本語](docs/cloud/README.ja.md) · [Deutsch](docs/cloud/README.de.md) · [Français](docs/cloud/README.fr.md) · [Italiano](docs/cloud/README.it.md) · [Русский](docs/cloud/README.ru.md) · [한국어](docs/cloud/README.ko.md) · [العربية](docs/cloud/README.ar.md) · [हिन्दी](docs/cloud/README.hi.md)
+
 **Independent community fork — under active development / Fork comunitário independente — em desenvolvimento**
 
 InstallerX Cloud is an independent, complementary fork of [InstallerX Revived](https://github.com/wxxsfxyzm/InstallerX-Revived). Its goal is to evolve alongside upstream, exploring opt-in cloud-assisted app management, reproducible builds, automated maintenance and secure update workflows. It does not aim to compete with, replace, or diminish the original project or its maintainers.

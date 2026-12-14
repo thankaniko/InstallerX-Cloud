@@ -27,6 +27,23 @@ plugins {
     }
 }*/
 
+// Optional exact-source composite for fork CI; normal upstream package resolution is unchanged.
+providers.environmentVariable("INSTALLERX_MIUIX_SOURCE").orNull?.let { source ->
+    includeBuild(source) {
+        dependencySubstitution {
+            substitute(module("top.yukonga.miuix.kmp:miuix-core-android")).using(project(":miuix-core"))
+            substitute(module("top.yukonga.miuix.kmp:miuix-ui-android")).using(project(":miuix-ui"))
+            substitute(module("top.yukonga.miuix.kmp:miuix-material-android")).using(project(":miuix-material"))
+            substitute(module("top.yukonga.miuix.kmp:miuix-blur-android")).using(project(":miuix-blur"))
+            substitute(module("top.yukonga.miuix.kmp:miuix-glass-android")).using(project(":miuix-glass"))
+            substitute(module("top.yukonga.miuix.kmp:miuix-glass-icons-android")).using(project(":miuix-glass-icons"))
+            substitute(module("top.yukonga.miuix.kmp:miuix-preference-android")).using(project(":miuix-preference"))
+            substitute(module("top.yukonga.miuix.kmp:miuix-icons-android")).using(project(":miuix-icons"))
+            substitute(module("top.yukonga.miuix.kmp:miuix-nav-android")).using(project(":miuix-nav"))
+        }
+    }
+}
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {

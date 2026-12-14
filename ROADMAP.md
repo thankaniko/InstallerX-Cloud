@@ -10,14 +10,23 @@
 ## Checkpoint 0
 - [x] Fork created from upstream main caccb787c1a4189da3f917eb990fb949305e3899.
 - [x] Public attribution and development status documented.
-- [ ] Isolate inherited publishing and build workflows.
-- [ ] Create beta and experimental; validate CI with JDK 25, compile SDK 37 and build tools >=37.0.0.
+- [x] Isolate inherited publishing and build workflows.
+- [x] Create beta and experimental.
+- [ ] Validate CI with JDK 25, compile SDK 37 and build tools >=37.0.0.
 - [ ] Resolve GitHub Packages access without exposing credentials.
 - [ ] Independent app identity and audit update endpoints and installer behavior.
 - [ ] Local signed catalog, digest and signer validation, explicit update opt-in.
 - [ ] Add authenticated cloud API and dashboard only after local trust model is tested.
 - [ ] Add emulator tests and authorized physical Android 16 / Samsung validation.
 - [ ] Automate upstream monitoring, regression checks and evidence-based promotion.
+
+## CI checkpoint
+- First CI run [49194861984](https://github.com/thankaniko/InstallerX-Cloud/actions/runs/49194861984), SHA bb0928b364cbf2430698fce189eb03ba75e349a8: checkout and JDK 25 passed; SDK provisioning failed with `sdkmanager: command not found` (exit 127). Gradle and APK checks were skipped.
+- Experimental candidate provisions Android SDK explicitly via pinned setup-android v4.0.3, verifies platform and tools before Gradle, and restricts package credentials to the Gradle step. Await successful CI on candidate before promotion. No SDK downgrade or release publication.
+
+- Second CI run [49196813876](https://github.com/thankaniko/InstallerX-Cloud/actions/runs/49196813876/job/151344647137), SHA b44e0c74cd7e4692838e83536cc361df0994c028: sdkmanager was available, but the package `platforms;android-37` was not found. No Gradle checks ran. The [runner image inventory](https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md) lists `android-37.0` and Build Tools 37.0.0. Upstream [CI 48998487039](https://github.com/wxxsfxyzm/InstallerX-Revived/actions/runs/48998487039) successfully compiled on Ubuntu 26.04 (upstream uses SDK 37.2 in that revision). Experimental candidate pins the runner OS, checks preinstalled SDK, provisions only if needed using correct package ID, and validates the exact platform and signing tools. Await CI; no downgrade or release.
+
+- Third CI [49197109745](https://github.com/thankaniko/InstallerX-Cloud/actions/runs/49197109745/job/151345622348), SHA 9997da58215e2578cb92797c7bf4b53e8c173690: JDK 25, SDK 37.0, Build Tools 37.0.0 and Gradle build-plugins passed. Dependency resolution failed for nine Miuix Android modules at 0.9.4-9d4b9c85-SNAPSHOT. No HTTP status proves a permissions error; artifact availability and access are both possible. Exact [public source commit](https://github.com/compose-miuix-ui/miuix/commit/9d4b9c85c18707c7da12cf8c497ea57955fcf81e) verified, with matching AGP 9.5.1, Kotlin 2.4.21, Gradle 9.9.1 and SDK 37.0. Candidate uses opt-in Gradle composite substitution for CI, pinned source checkout outside the app tree, no package token, no publishing and no dependency version downgrade. Normal local package resolution remains available. Composite variant selection and tests remain unverified until CI completes.
 
 ## Verification
 A successful commit is not a successful build or device test. Record run IDs, commit SHA, failures and next steps; do not publish unverified artifacts.
