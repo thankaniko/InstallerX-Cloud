@@ -1,87 +1,86 @@
-name: "CodeQL"
-
+name: CodeQL
 on:
   push:
-    branches: [ "main", "dev" ]
+    branches: [main, beta, experimental]
   pull_request:
-    branches: [ "main", "dev" ]
+    branches: [main, beta, experimental]
   schedule:
     - cron: '30 1 * * 0'
 
-jobs:
-  pre_job:
-    name: Duplicate Check
-    # Do not skip if triggered by schedule, AND skip if the PR source branch is 'weblate-dev'
-    if: github.repository == 'wxxsfxyzm/InstallerX-Revived' && github.event_name != 'schedule' && github.head_ref != 'weblate-dev'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
-    outputs:
-      should_skip: ${{ steps.skip_check.outputs.should_skip }}
-    steps:
-      - id: skip_check
-        uses: fkirc/skip-duplicate-actions@v5
-        with:
-          skip_after_successful_duplicate: 'true'
-          concurrent_skipping: 'never'
+permissions:
+  contents: read
 
+concurrency:
+  group: cloud-codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
   analyze:
     name: Analyze Java/Kotlin
-    # 依赖检查
-    needs: pre_job
-    # 如果是定时任务(schedule)直接跑，或者 skip 检查说不跳过才跑
-    if: github.repository == 'wxxsfxyzm/InstallerX-Revived' && (github.event_name == 'schedule' || needs.pre_job.outputs.should_skip != 'true')
-    runs-on: ubuntu-latest
+    if: github.repository_id == '1495693885'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
     permissions:
-      actions: read
       contents: read
       security-events: write
-      packages: read
-
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [ 'java-kotlin' ]
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Set up JDK 25
-        uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
-          distribution: 'zulu'
+          distribution: zulu
           java-version: '25'
-
+      - name: Inspect preinstalled Android SDK
+        id: sdk
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -n "$sdk" && -f "$sdk/platforms/android-37.0/android.jar" && -x "$sdk/build-tools/37.0.0/apksigner" && -f "$sdk/build-tools/37.0.0/lib/apksigner.jar" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+            echo "Using preinstalled Android SDK at $sdk"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Required Android SDK components are missing; provisioning is required."
+          fi
+      - name: Provision missing Android SDK components
+        if: steps.sdk.outputs.ready != 'true'
+        uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3 # v4.0.3
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Verify Android toolchain
+        run: |
+          set -euo pipefail
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          test -f "$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar"
+          java -version
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" version
+      - name: Checkout exact Miuix snapshot source (read only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: compose-miuix-ui/miuix
+          ref: 9d4b9c85c18707c7da12cf8c497ea57955fcf81e
+          path: .ci-miuix
+          persist-credentials: false
+      - name: Verify and isolate Miuix source
+        run: |
+          set -euo pipefail
+          test "$(git -C .ci-miuix rev-parse HEAD)" = '9d4b9c85c18707c7da12cf8c497ea57955fcf81e'
+          mv .ci-miuix "$RUNNER_TEMP/installerx-miuix"
+          echo "INSTALLERX_MIUIX_SOURCE=$RUNNER_TEMP/installerx-miuix" >> "$GITHUB_ENV"
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
-          languages: ${{ matrix.language }}
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          # Accept the terms of use to suppress the caching licensing warning
-          build-scan-terms-of-use-url: "https://gradle.com/help/legal-terms-of-use"
-          build-scan-terms-of-use-agree: "yes"
-          build-scan-publish: false
-          # CodeQL 分析只读缓存
-          cache-read-only: true
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x ./gradlew
-
-      - name: Build Android Project
-        env:
-          GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./gradlew assemblePreviewDebug --no-daemon
-
-      - name: Perform CodeQL Analysis
+          languages: java-kotlin
+          build-mode: manual
+      - name: Build Android project
+        run: |
+          chmod +x gradlew
+          bash .github/scripts/gradle-ci.sh assemblePreviewDebug --no-daemon --no-configuration-cache
+      - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@v4
         with:
-          category: "/language:${{matrix.language}}"
+          category: "/language:java-kotlin"
